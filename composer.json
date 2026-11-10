@@ -1,0 +1,9 @@
+{
+  "name": "block-bot/traffic-router",
+  "type": "project",
+  "require": {
+    "php": "~8.4.0",
+    "ext-curl": "*",
+    "ext-json": "*"
+  }
+}

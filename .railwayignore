@@ -1,0 +1,6 @@
+/var/
+/vendor/
+/.git/
+/.env
+/.env.*
+/.railway/
