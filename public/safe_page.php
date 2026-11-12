@@ -10,20 +10,36 @@ header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: strict-origin-when-cross-origin');
 
 require dirname(__DIR__) . '/src/router.php';
+loadEnvFile(dirname(__DIR__) . '/.env');
 
 try {
-    $ip = clientIp();
-    $ua = (string) ($_SERVER['HTTP_USER_AGENT'] ?? '');
+    $redirectEnabled = envFlag('REDIRECT_ENABLED', true);
+    $filtersEnabled = envFlag('FILTERS_ENABLED', true);
     $allowed = false;
-    if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)
-        && !preg_match('/Googlebot|AdsBot|facebookexternalhit|Bingbot/i', $ua)) {
-        $info = lookupIp($ip);
-        // Hosting inclui provedores de nuvem; origem desconhecida recebe a página padrão.
-        $allowed = $info !== null
-            && $info['hosting'] === false
-            && $info['country'] === 'IN';
+
+    if ($redirectEnabled) {
+        if (!$filtersEnabled) {
+            $allowed = true;
+        } else {
+            $ip = clientIp();
+            $ua = (string) ($_SERVER['HTTP_USER_AGENT'] ?? '');
+            if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)
+                && !preg_match('/Googlebot|AdsBot|facebookexternalhit|Bingbot/i', $ua)) {
+                $info = lookupIp($ip);
+                // Hosting inclui provedores de nuvem; origem desconhecida recebe a página padrão.
+                $allowed = $info !== null && $info['hosting'] === false;
+            }
+        }
     }
-    renderPage($allowed ? 'money_page.php' : 'safe_content.php');
+
+    // Destino definido somente no servidor, nunca por parâmetro da requisição.
+    $rawDestination = getenv('MONEY_PAGE_URL');
+    $destination = is_string($rawDestination) ? trim($rawDestination) : '';
+    if ($allowed && in_array($destination, ['https://binefex.com/', 'https://binefex.com'], true)) {
+        header('Location: ' . $destination, true, 302);
+        exit;
+    }
+    renderPage('safe_content.php');
 } catch (Throwable $error) {
     // Não registrar mensagens que possam conter caminhos ou dados da requisição.
     error_log('Traffic router: internal failure');

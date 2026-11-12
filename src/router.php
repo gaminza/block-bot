@@ -1,6 +1,70 @@
 <?php
 declare(strict_types=1);
 
+/** Carrega variáveis de .env sem sobrescrever variáveis já definidas no ambiente. */
+function loadEnvFile(string $path): void
+{
+    if (!is_file($path) || !is_readable($path)) {
+        return;
+    }
+    $lines = file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+    if ($lines === false) {
+        return;
+    }
+    foreach ($lines as $line) {
+        $trimmed = trim($line);
+        if ($trimmed === '' || str_starts_with($trimmed, '#')) {
+            continue;
+        }
+        if (str_starts_with($trimmed, 'export ')) {
+            $trimmed = trim(substr($trimmed, 7));
+        }
+        $pos = strpos($trimmed, '=');
+        if ($pos === false || $pos === 0) {
+            continue;
+        }
+        $name = trim(substr($trimmed, 0, $pos));
+        if (!preg_match('/^[A-Z0-9_]+$/i', $name)) {
+            continue;
+        }
+        // Não sobrescrever variáveis já definidas pelo servidor ou pelos testes.
+        if (getenv($name) !== false) {
+            continue;
+        }
+        $value = trim(substr($trimmed, $pos + 1));
+        if (strlen($value) >= 2 && (($value[0] === '"' && $value[-1] === '"') || ($value[0] === "'" && $value[-1] === "'"))) {
+            $value = substr($value, 1, -1);
+        } else {
+            $commentPos = strpos($value, ' #');
+            if ($commentPos !== false) {
+                $value = rtrim(substr($value, 0, $commentPos));
+            }
+        }
+        putenv($name . '=' . $value);
+        $_ENV[$name] = $value;
+    }
+}
+
+/** Lê uma flag booleana do ambiente com fallback padrão. */
+function envFlag(string $name, bool $default): bool
+{
+    $raw = getenv($name);
+    if ($raw === false) {
+        return $default;
+    }
+    $normalized = strtolower(trim($raw));
+    if ($normalized === '') {
+        return $default;
+    }
+    if (in_array($normalized, ['1', 'true', 'yes', 'on'], true)) {
+        return true;
+    }
+    if (in_array($normalized, ['0', 'false', 'no', 'off'], true)) {
+        return false;
+    }
+    return $default;
+}
+
 /** Railway injeta X-Real-IP em seu ingresso HTTP; localmente ignoramos cabeçalhos. */
 function clientIp(): string
 {
@@ -56,9 +120,14 @@ function lookupIp(string $ip): ?array
 
 function validInfo($value): ?array
 {
-    return is_array($value) && is_bool($value['hosting'] ?? null)
-        && is_string($value['country'] ?? null)
-        && preg_match('/^[A-Z]{2}$/D', $value['country']) ? $value : null;
+    if (!is_array($value) || !is_bool($value['hosting'] ?? null)) {
+        return null;
+    }
+    $country = $value['country'] ?? null;
+    if ($country !== null && (!is_string($country) || !preg_match('/^[A-Z]{2}$/D', $country))) {
+        $country = null;
+    }
+    return ['hosting' => $value['hosting'], 'country' => $country];
 }
 
 function fetchInfo(string $ip): ?array
